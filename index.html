@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-HK"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' blob:; img-src data: blob:; form-action 'none'; base-uri 'none'"><title>GIOPP · 私人報表</title><style>*{box-sizing:border-box}body{background:#102f44;display:grid;place-items:center;margin:0;min-height:100svh;font:16px/1.6 system-ui;color:#11354b}form{background:white;border-radius:22px;padding:36px;width:min(92%,410px)}small{font-weight:700;letter-spacing:.12em;color:#067561}h1{margin:8px 0 25px;font-size:26px}input,button{width:100%;font:inherit;padding:12px;border-radius:9px;border:1px solid #aec5cd;margin:6px 0 12px}button{background:#07685c;color:white;font-weight:bold;cursor:pointer;border:0}aside{color:#ad3512}</style><form id="gate"><small>GARY SIR　/　GIOPP</small><h1>分享會成效追蹤</h1><label>報表密碼<input type=password name=password autocomplete=current-password required maxlength=128></label><aside role=alert></aside><button>查看報表</button></form><script>
+const gate=document.querySelector('form'),btn=gate.querySelector('button'),statusBox=gate.querySelector('aside')
+const un=x=>Uint8Array.from(atob(x),z=>z.charCodeAt(0)),c=crypto.subtle
+gate.onsubmit=async ev=>{
+ ev.preventDefault()
+ btn.disabled=true
+ statusBox.textContent='正在開啟報表…'
+ try{
+ const res=await fetch('report.json',{cache:'no-store'})
+ if(!res.ok)throw Error()
+ const d=await res.json()
+ const password=await c.importKey('raw',new TextEncoder().encode(gate.elements.password.value),'PBKDF2',false,['deriveKey'])
+ gate.reset()
+ const aes={name:'AES-GCM',length:256},rsa={name:'RSA-OAEP',hash:'SHA-256'}
+ const kek=await c.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(d.salt),iterations:1500000},password,aes,false,['decrypt'])
+ const priv=await c.decrypt({...aes,iv:un(d.iv)},kek,un(d.sealed))
+ const pk=await c.importKey('pkcs8',priv,rsa,false,['decrypt'])
+ const key=await c.importKey('raw',await c.decrypt(rsa,pk,un(d.wrapped)),aes,false,['decrypt'])
+ const raw=await c.decrypt({...aes,iv:un(d.nonce)},key,un(d.data))
+ const files=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+ const frame=document.createElement('iframe')
+ frame.title='GIOPP 分享會成效'
+ frame.style='width:100%;height:100%;border:0'
+ const close=document.createElement('button')
+ close.textContent='鎖定報表'
+ close.style='margin:0;padding:6px;border-radius:0;font-size:14px'
+ close.onclick=()=>location.reload()
+ const show=name=>{
+ frame.onload=()=>{
+ for(const a of frame.contentDocument.querySelectorAll('a[href]')){
+ const n=a.getAttribute('href')
+ if(n?.startsWith('#')){a.onclick=e=>{e.preventDefault();frame.contentWindow.location.hash=n};continue}
+ if(!Object.hasOwn(files,n))continue
+ if(n.endsWith('.csv')){
+ a.download=n
+ a.href=URL.createObjectURL(new Blob([files[n]],{type:'text/csv;charset=utf-8'}))
+ }else a.onclick=e=>{e.preventDefault();show(n)}
+ }
+ }
+ frame.srcdoc=files[name]
+ }
+ document.body.style='height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);place-items:stretch'
+ document.body.replaceChildren(close,frame)
+ show('index.html')
+ setTimeout(()=>location.reload(),28800000)
+ }catch(e){statusBox.textContent=e.name==='OperationError'?'密碼有誤，請再試。':'未能載入，請重新整理或使用新版瀏覽器。';btn.disabled=false}
+}
+</script></html>
